@@ -1,0 +1,6 @@
+{
+  "name": "The Shipment Tracker",
+  "description": "Real-time inter-branch paper shipment tracking, supply chain analytics, and AI operations console for Dunder Mifflin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
