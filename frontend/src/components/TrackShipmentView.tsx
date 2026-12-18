@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   MapPin,
+  Navigation,
   Search,
   Send,
   X,
@@ -22,7 +23,7 @@ import {
   type ShipmentStatus,
   type TrackingEvent,
   type UserProfile,
-} from '../types/shipment';
+} from '../../../shared/types/shipment';
 import { ShipmentRouteMap } from './ShipmentRouteMap';
 import {
   formatShortTimestamp,
@@ -84,6 +85,17 @@ export function TrackShipmentView({
   const [waybillOpen, setWaybillOpen] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
 
+  // Live GPS & highway checkpoint telemetry state
+  const [gpsLat, setGpsLat] = useState('');
+  const [gpsLng, setGpsLng] = useState('');
+  const [gpsProgressPct, setGpsProgressPct] = useState<number | undefined>(undefined);
+  const [gpsSpeedKmh, setGpsSpeedKmh] = useState('60');
+  const [gpsLocation, setGpsLocation] = useState('');
+  const [gpsSending, setGpsSending] = useState(false);
+  const [gpsWatching, setGpsWatching] = useState(false);
+  const [gpsError, setGpsError] = useState('');
+  const [gpsMessage, setGpsMessage] = useState('');
+
   function escapeHtml(value: string): string {
     return value
       .replace(/&/g, '&amp;')
@@ -111,6 +123,13 @@ export function TrackShipmentView({
       setNextStatus(suggestNextStatus(res.shipment.status));
       setLocation(res.shipment.receiver);
       setRescheduleDate(res.shipment.expectedDate);
+      if (res.shipment.telemetry) {
+        setGpsLat(res.shipment.telemetry.lat.toFixed(5));
+        setGpsLng(res.shipment.telemetry.lng.toFixed(5));
+        setGpsProgressPct(res.shipment.telemetry.progressPct);
+        setGpsSpeedKmh(String(res.shipment.telemetry.speedKmh));
+        setGpsLocation(res.shipment.telemetry.locationName);
+      }
       setRescheduleOpen(false);
       onSelectId(res.shipment.shipmentId);
     } catch (err) {
@@ -125,6 +144,7 @@ export function TrackShipmentView({
   useEffect(() => {
     const target = selectedId || 'DM2026001';
     setQuery(target);
+    setGpsWatching(false);
     fetchTracking(target);
   }, [selectedId]);
 
@@ -133,7 +153,18 @@ export function TrackShipmentView({
     if (!shipment) return;
     const liveMatch = shipments.find((s) => s.shipmentId === shipment.shipmentId);
     if (liveMatch && liveMatch.updatedAt !== shipment.updatedAt) {
-      fetchTracking(shipment.shipmentId);
+      setShipment(liveMatch);
+      if (liveMatch.telemetry) {
+        setGpsLat(liveMatch.telemetry.lat.toFixed(5));
+        setGpsLng(liveMatch.telemetry.lng.toFixed(5));
+        setGpsProgressPct(liveMatch.telemetry.progressPct);
+        setGpsSpeedKmh(String(liveMatch.telemetry.speedKmh));
+        setGpsLocation(liveMatch.telemetry.locationName);
+      }
+      api
+        .getShipmentDetail(shipment.shipmentId)
+        .then((res) => setHistory(res.history))
+        .catch(() => {});
     }
   }, [shipments]);
 
@@ -242,6 +273,140 @@ export function TrackShipmentView({
     } finally {
       setUpdating(false);
     }
+  }
+
+  async function submitGpsTelemetry(payload: {
+    lat: number;
+    lng: number;
+    progressPct?: number;
+    speedKmh?: number;
+    locationName?: string;
+    source: 'gps-device' | 'highway-checkpoint';
+    logEvent?: boolean;
+  }) {
+    if (!shipment || !authToken) return;
+    setGpsSending(true);
+    setGpsError('');
+    setGpsMessage('');
+    try {
+      const res = await api.updateShipmentTelemetry(
+        shipment.shipmentId,
+        payload,
+        authToken,
+      );
+      setShipment(res.shipment);
+      if (res.event) {
+        setHistory((prev) => [...prev, res.event!]);
+        onUpdated(res.shipment, res.event);
+      }
+      setGpsMessage(
+        `GPS position updated (${payload.lat.toFixed(4)}°N, ${payload.lng.toFixed(4)}°E) and broadcast live.`,
+      );
+    } catch (err) {
+      setGpsError(
+        err instanceof Error ? err.message : 'Failed to broadcast GPS telemetry.',
+      );
+    } finally {
+      setGpsSending(false);
+    }
+  }
+
+  function handleDeviceGpsPing() {
+    if (!authToken) {
+      onRequireLogin();
+      return;
+    }
+    if (!navigator.geolocation) {
+      setGpsError('Browser Geolocation is not supported on this device.');
+      return;
+    }
+    setGpsSending(true);
+    setGpsError('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const speedKmh =
+          typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed)
+            ? Math.round(pos.coords.speed * 3.6)
+            : Number(gpsSpeedKmh) || 58;
+        setGpsLat(lat.toFixed(5));
+        setGpsLng(lng.toFixed(5));
+        setGpsProgressPct(undefined);
+        void submitGpsTelemetry({
+          lat,
+          lng,
+          speedKmh,
+          locationName: gpsLocation.trim() || `Device GPS (${lat.toFixed(3)}°N, ${lng.toFixed(3)}°E)`,
+          source: 'gps-device',
+          logEvent: true,
+        });
+      },
+      (geoErr) => {
+        setGpsSending(false);
+        setGpsError(geoErr.message || 'Unable to read device GPS location.');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
+    );
+  }
+
+  useEffect(() => {
+    if (!gpsWatching || !shipment || !authToken || !navigator.geolocation) return;
+    let lastSentAt = 0;
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const now = Date.now();
+        if (now - lastSentAt < 4000) return;
+        lastSentAt = now;
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const speedKmh =
+          typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed)
+            ? Math.round(pos.coords.speed * 3.6)
+            : 55;
+        setGpsLat(lat.toFixed(5));
+        setGpsLng(lng.toFixed(5));
+        void submitGpsTelemetry({
+          lat,
+          lng,
+          speedKmh,
+          locationName: `Live GPS Stream (${lat.toFixed(3)}°N, ${lng.toFixed(3)}°E)`,
+          source: 'gps-device',
+          logEvent: false,
+        });
+      },
+      (err) => {
+        setGpsError(err.message || 'Live GPS stream interrupted.');
+        setGpsWatching(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 3000 },
+    );
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [gpsWatching, shipment?.shipmentId, authToken]);
+
+  function handleCheckpointGpsSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!authToken) {
+      onRequireLogin();
+      return;
+    }
+    const lat = Number(gpsLat);
+    const lng = Number(gpsLng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      setGpsError('Enter valid numeric latitude and longitude coordinates.');
+      return;
+    }
+    void submitGpsTelemetry({
+      lat,
+      lng,
+      progressPct: gpsProgressPct,
+      speedKmh: Number(gpsSpeedKmh) || 58,
+      locationName: gpsLocation.trim() || `${shipment?.sender} → ${shipment?.receiver} Highway`,
+      source: 'highway-checkpoint',
+      logEvent: true,
+    });
   }
 
   function handleCopySummary() {
@@ -667,7 +832,92 @@ export function TrackShipmentView({
           </div>
 
           {/* Interactive Corridor Route Map */}
-          <ShipmentRouteMap shipment={shipment} branches={branches} />
+          <div className="space-y-2.5">
+            <ShipmentRouteMap
+              shipment={shipment}
+              branches={branches}
+              onRoutePointSelected={(pt) => {
+                setGpsLat(pt.lat.toFixed(5));
+                setGpsLng(pt.lng.toFixed(5));
+                setGpsProgressPct(pt.progressPct);
+                setGpsLocation(
+                  `${shipment.sender} → ${shipment.receiver} Highway (${pt.progressPct}%)`,
+                );
+                setGpsError('');
+                setGpsMessage(
+                  `Selected highway waypoint at ${pt.progressPct}% (${pt.lat.toFixed(4)}°N, ${pt.lng.toFixed(4)}°E).`,
+                );
+              }}
+            />
+
+            <div className="bg-white border border-border-beige rounded-xl shadow-xs px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-[#5A655D]">
+                {gpsMessage ? (
+                  <span className="text-forest font-medium">{gpsMessage}</span>
+                ) : gpsError ? (
+                  <span className="text-red-700 font-medium">{gpsError}</span>
+                ) : (
+                  <span>
+                    Trucks move strictly on real GPS pings or checkpoint broadcasts (no simulated loop). Click the highway line above or ping your device GPS.
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap shrink-0">
+                {!currentUser || !authToken ? (
+                  <button
+                    type="button"
+                    onClick={onRequireLogin}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-deep-green rounded-lg hover:bg-forest transition-colors whitespace-nowrap"
+                  >
+                    <Navigation className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
+                    <span>Sign In to Broadcast GPS</span>
+                  </button>
+                ) : (
+                  <>
+                    {gpsProgressPct !== undefined && gpsLat && gpsLng && (
+                      <button
+                        type="button"
+                        disabled={gpsSending}
+                        onClick={() => {
+                          const lat = Number(gpsLat);
+                          const lng = Number(gpsLng);
+                          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+                          void submitGpsTelemetry({
+                            lat,
+                            lng,
+                            progressPct: gpsProgressPct,
+                            speedKmh: Number(gpsSpeedKmh) || 60,
+                            locationName:
+                              gpsLocation.trim() ||
+                              `${shipment.sender} → ${shipment.receiver} Highway (${gpsProgressPct}%)`,
+                            source: 'highway-checkpoint',
+                            logEvent: true,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-forest rounded-lg hover:bg-deep-green disabled:opacity-60 transition-colors whitespace-nowrap"
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
+                        <span>
+                          {gpsSending
+                            ? 'Moving Truck...'
+                            : `Move Truck to ${gpsProgressPct}% Waypoint`}
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={gpsSending}
+                      onClick={handleDeviceGpsPing}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-forest bg-muted-green/70 border border-sage rounded-lg hover:bg-muted-green disabled:opacity-60 transition-colors whitespace-nowrap"
+                    >
+                      <Navigation className="w-3.5 h-3.5 text-deep-green" aria-hidden="true" />
+                      <span>Check In My Device GPS</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
 
           {/* Two-column: Live Status Updater + Tracking History */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -868,6 +1118,133 @@ export function TrackShipmentView({
                   </button>
                 </form>
               )}
+
+              {/* Real Vehicle GPS & Highway Checkpoint Controls */}
+              <div className="mt-6 pt-5 border-t border-border-beige/80">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-semibold text-forest">
+                      Live Vehicle GPS Telemetry
+                    </h4>
+                    <p className="text-[11px] text-[#5A655D] mt-0.5">
+                      Broadcast device GPS or highway route coordinates to all connected maps
+                    </p>
+                  </div>
+                  <Navigation className="w-4 h-4 text-[#9A7222] shrink-0" aria-hidden="true" />
+                </div>
+
+                {currentUser && authToken ? (
+                  <div className="mt-3 space-y-3">
+                    {gpsError && (
+                      <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                        {gpsError}
+                      </div>
+                    )}
+                    {gpsMessage && (
+                      <div className="p-2.5 bg-muted-green/70 border border-sage rounded-lg text-xs text-forest">
+                        {gpsMessage}
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        disabled={gpsSending}
+                        onClick={handleDeviceGpsPing}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-forest bg-muted-green/70 border border-sage rounded-lg hover:bg-muted-green disabled:opacity-60 transition-colors"
+                      >
+                        <Navigation className="w-3.5 h-3.5 text-deep-green" aria-hidden="true" />
+                        <span>Check In My Device GPS</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGpsWatching((prev) => !prev)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                          gpsWatching
+                            ? 'bg-forest text-white border-forest'
+                            : 'bg-cream text-forest border-border-beige hover:bg-muted-green/50'
+                        }`}
+                      >
+                        <span>{gpsWatching ? 'Stop Live GPS Stream' : 'Start Live GPS Stream'}</span>
+                      </button>
+                    </div>
+
+                    <form onSubmit={handleCheckpointGpsSubmit} className="space-y-2.5">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[11px] font-medium text-charcoal mb-1">
+                            Lat
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            required
+                            value={gpsLat}
+                            onChange={(e) => {
+                              setGpsLat(e.target.value);
+                              setGpsProgressPct(undefined);
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono text-charcoal border border-border-beige rounded-md"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-charcoal mb-1">
+                            Lng
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            required
+                            value={gpsLng}
+                            onChange={(e) => {
+                              setGpsLng(e.target.value);
+                              setGpsProgressPct(undefined);
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono text-charcoal border border-border-beige rounded-md"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-charcoal mb-1">
+                            Speed (km/h)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={140}
+                            value={gpsSpeedKmh}
+                            onChange={(e) => setGpsSpeedKmh(e.target.value)}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono text-charcoal border border-border-beige rounded-md"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-charcoal mb-1">
+                          Highway Checkpoint Label
+                        </label>
+                        <input
+                          type="text"
+                          value={gpsLocation}
+                          onChange={(e) => setGpsLocation(e.target.value)}
+                          placeholder="e.g. NH-48 Hubballi Toll Plaza"
+                          className="w-full px-2.5 py-1.5 text-xs text-charcoal border border-border-beige rounded-md"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={gpsSending}
+                        className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-white bg-forest rounded-lg hover:bg-deep-green disabled:opacity-60 transition-colors"
+                      >
+                        <Navigation className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
+                        <span>{gpsSending ? 'Broadcasting GPS...' : 'Broadcast GPS Position'}</span>
+                      </button>
+                    </form>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs text-[#5A655D]">
+                    Sign in to stream live device GPS or log highway waypoint coordinates.
+                  </p>
+                )}
+              </div>
             </div>
 
             <div className="lg:col-span-7 bg-white border border-border-beige rounded-xl shadow-xs overflow-hidden">

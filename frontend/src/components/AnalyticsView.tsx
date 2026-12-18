@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Activity, Award, BrainCircuit, Clock, Cloud, Download, TrendingUp } from 'lucide-react';
+import { Activity, Award, BrainCircuit, Clock, Cloud, Download, RefreshCw, TrendingUp } from 'lucide-react';
 import { api } from '../lib/api';
 import type {
   AnalyticsSummary,
   Branch,
   CloudRuntimeInfo,
   DataScienceInsights,
-} from '../types/shipment';
+} from '../../../shared/types/shipment';
 import { InteractivePieChart, type PieSlice } from './InteractivePieChart';
 
 interface AnalyticsViewProps {
   analytics: AnalyticsSummary | null;
   branches: Branch[];
+  authToken?: string | null;
+  onRequireLogin?: () => void;
   onFilterByBranch: (branchName: string) => void;
   onFilterByStatus?: (status: string, overdueOnly?: boolean) => void;
   onFilterByProduct?: (product: string) => void;
@@ -22,6 +24,8 @@ interface AnalyticsViewProps {
 export function AnalyticsView({
   analytics,
   branches,
+  authToken,
+  onRequireLogin,
   onFilterByBranch,
   onFilterByStatus,
   onFilterByProduct,
@@ -31,6 +35,8 @@ export function AnalyticsView({
   const [cloudInfo, setCloudInfo] = useState<CloudRuntimeInfo | null>(null);
   const [telemetryError, setTelemetryError] = useState('');
   const [pieMode, setPieMode] = useState<'status' | 'branch' | 'sku'>('status');
+  const [syncingSupabase, setSyncingSupabase] = useState(false);
+  const [supabaseSyncMsg, setSupabaseSyncMsg] = useState('');
 
   async function loadExtendedTelemetry() {
     setTelemetryError('');
@@ -122,6 +128,27 @@ export function AnalyticsView({
     link.download = 'dunder-mifflin-network-analytics.csv';
     link.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function handleSyncSupabase() {
+    if (!authToken) {
+      onRequireLogin?.();
+      return;
+    }
+    setSyncingSupabase(true);
+    setSupabaseSyncMsg('');
+    try {
+      const res = await api.syncSupabase(authToken);
+      setSupabaseSyncMsg(
+        `Synced ${res.syncedShipments} shipments, ${res.syncedEvents} events, ${res.syncedMessages} messages, and ${res.syncedInventory} inventory records to Supabase.`,
+      );
+    } catch (err) {
+      setSupabaseSyncMsg(
+        err instanceof Error ? err.message : 'Unable to sync records to Supabase.',
+      );
+    } finally {
+      setSyncingSupabase(false);
+    }
   }
 
   return (
@@ -693,21 +720,54 @@ export function AnalyticsView({
                   </strong>
                 </span>
                 <span>
+                  Supabase:{' '}
+                  <strong className="text-forest">
+                    {!cloudInfo.services.supabaseConfigured
+                      ? 'Key Required in Secrets'
+                      : cloudInfo.services.supabaseState === 'connected'
+                        ? `Connected (${cloudInfo.services.supabaseRowCount ?? 0} shipments)`
+                        : cloudInfo.services.supabaseState === 'auth_failed'
+                          ? 'Check Service Role Key (403)'
+                          : cloudInfo.services.supabaseState === 'missing_tables'
+                            ? 'Run Schema SQL in Supabase'
+                            : 'Configured'}
+                  </strong>
+                </span>
+                <span>
                   Realtime Layer:{' '}
                   <strong className="text-forest">{cloudInfo.services.socketTransport}</strong>
                 </span>
               </div>
+              {supabaseSyncMsg && (
+                <p className="mt-2 text-xs text-deep-green font-medium">{supabaseSyncMsg}</p>
+              )}
             </div>
           </div>
 
-          <a
-            href="/api/cloud/snapshot"
-            download="dunder-mifflin-cloud-snapshot.json"
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white bg-deep-green rounded-lg hover:bg-forest shadow-xs transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
-          >
-            <Download className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
-            <span>Download Cloud Snapshot (.json)</span>
-          </a>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start lg:self-auto">
+            {cloudInfo.services.supabaseConfigured && (
+              <button
+                type="button"
+                disabled={syncingSupabase}
+                onClick={handleSyncSupabase}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-forest bg-cream border border-border-beige rounded-lg hover:bg-muted-green/40 transition-colors whitespace-nowrap disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-deep-green ${syncingSupabase ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{syncingSupabase ? 'Syncing...' : 'Sync All to Supabase'}</span>
+              </button>
+            )}
+            <a
+              href="/api/cloud/snapshot"
+              download="dunder-mifflin-cloud-snapshot.json"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white bg-deep-green rounded-lg hover:bg-forest shadow-xs transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
+              <span>Download Cloud Snapshot (.json)</span>
+            </a>
+          </div>
         </div>
       )}
     </div>

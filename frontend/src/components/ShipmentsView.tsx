@@ -19,7 +19,7 @@ import {
   type ShipmentStatus,
   type TrackingEvent,
   type UserProfile,
-} from '../types/shipment';
+} from '../../../shared/types/shipment';
 import { isOverdue, StatusIndicator } from './StatusIndicator';
 
 interface ShipmentsViewProps {

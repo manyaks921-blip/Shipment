@@ -37,9 +37,10 @@ import type {
   BranchInventoryItem,
   BranchMessage,
   Shipment,
+  ShipmentTelemetry,
   TrackingEvent,
   UserProfile,
-} from './types/shipment';
+} from '../../shared/types/shipment';
 
 const MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim() || '';
 
@@ -206,6 +207,24 @@ export default function App() {
         message: `${updated.shipmentId} updated to ${updated.status}`,
       });
     });
+
+    socket.on(
+      'shipment:telemetry',
+      (payload: {
+        shipmentId: string;
+        telemetry: ShipmentTelemetry;
+        updatedAt: string;
+      }) => {
+        if (!payload?.shipmentId || !payload?.telemetry) return;
+        setShipments((prev) =>
+          prev.map((s) =>
+            s.shipmentId === payload.shipmentId
+              ? { ...s, telemetry: payload.telemetry, updatedAt: payload.updatedAt }
+              : s,
+          ),
+        );
+      },
+    );
 
     socket.on('tracking:event', (ev: TrackingEvent) => {
       setRecentEvents((prev) => {
@@ -917,6 +936,8 @@ export default function App() {
                     <AnalyticsView
                       analytics={analytics}
                       branches={branches}
+                      authToken={authToken}
+                      onRequireLogin={() => navigateTo('auth')}
                       onFilterByBranch={handleFilterByBranch}
                       onFilterByStatus={handleFilterByStatus}
                       onFilterByProduct={handleFilterByProduct}

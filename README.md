@@ -15,9 +15,12 @@ A real-time inter-branch paper shipment tracking, analytics, and Agentic AI oper
 
 ## Architecture
 
-- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Lucide Icons, Socket.IO Client (`src/`)
-- **Backend**: Node.js, Express, Socket.IO Server, atomic JSON store (`server.ts`, `server/`)
-- **Authentication**: Salted `scrypt` password hashing, HMAC-signed Bearer tokens held in memory, and First-Run Admin claim + Employee registration.
+The codebase is cleanly separated into three top-level layers:
+
+- **`frontend/`**: React 19 UI, TypeScript, Tailwind CSS v4, Framer Motion, Google Maps (`@vis.gl/react-google-maps`), Socket.IO client, and typed REST client (`frontend/src/`).
+- **`backend/`**: Node.js, Express REST API, Socket.IO real-time server, salted `scrypt` + HMAC authentication, atomic JSON store, Supabase PostgREST adapter (`backend/supabase.ts`, `backend/supabase-schema.sql`), data science insights engine, and Gemini Operations Agent (`backend/server.ts`, `backend/auth.ts`, `backend/store.ts`, `backend/ai.ts`). Root `server.ts` serves as the runtime bootstrap into `backend/server.ts`.
+- **`shared/`**: Shared TypeScript domain contracts and DTOs (`shared/types/shipment.ts`) consumed by both `frontend/` and `backend/`.
+- **`supabase/`**: Supabase CLI configuration (`supabase/config.toml`) and SQL schema + seed migration (`supabase/migrations/`).
 
 ## Backend API Endpoints
 
@@ -43,6 +46,7 @@ A real-time inter-branch paper shipment tracking, analytics, and Agentic AI oper
 | `GET` | `/api/datascience/insights` | Compute predictive delay risk & stock coverage forecast |
 | `GET` | `/api/network/topology` | Retrieve live 5-hub freight & Socket.IO mesh topology |
 | `GET` | `/api/cloud/info` | View runtime environment, store size, & service flags |
+| `POST` | `/api/cloud/supabase-sync` | Sync all shipments, events, notices, inventory, & profiles to Supabase |
 | `GET` | `/api/cloud/snapshot` | Download sanitized JSON state snapshot |
 | `POST` | `/api/ai/audit` | Run Gemini supply-chain delay audit |
 | `POST` | `/api/ai/mitigate` | Generate shipment recovery plan via Gemini |
@@ -51,7 +55,14 @@ A real-time inter-branch paper shipment tracking, analytics, and Agentic AI oper
 
 ## Getting Started
 
-1. Copy `.env.example` to `.env` and set `GEMINI_API_KEY` (optional for core tracking, required for AI Operations).
+1. Copy `.env.example` to `.env` and configure optional secrets:
+   - `GEMINI_API_KEY` for AI Operations
+   - `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY` (admin secret / service_role key) for Supabase persistence
+   - Optionally push the included Supabase schema & seed migration locally:
+     ```bash
+     supabase link --project-ref ngdjwhsqirzzlovxkmkb
+     supabase db push
+     ```
 2. Install dependencies:
    ```bash
    npm install

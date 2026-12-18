@@ -14,7 +14,7 @@ import type {
   TrackingEvent,
   UserProfile,
   UserRole,
-} from '../types/shipment';
+} from '../../../shared/types/shipment';
 
 async function request<T>(
   url: string,
@@ -220,12 +220,45 @@ export const api = {
       },
       token,
     ),
+  updateShipmentTelemetry: (
+    id: string,
+    payload: {
+      lat: number;
+      lng: number;
+      progressPct?: number;
+      speedKmh?: number;
+      headingDeg?: number;
+      locationName?: string;
+      source?: 'gps-device' | 'highway-checkpoint' | 'status-milestone' | 'corridor-schedule';
+      note?: string;
+      logEvent?: boolean;
+    },
+    token: string,
+  ) =>
+    request<{ shipment: Shipment; event?: TrackingEvent }>(
+      `/api/shipments/${encodeURIComponent(id)}/telemetry`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      token,
+    ),
   getAnalytics: () => request<{ analytics: AnalyticsSummary }>('/api/analytics'),
   getDataScienceInsights: () =>
     request<{ insights: DataScienceInsights }>('/api/datascience/insights'),
   getNetworkTopology: () =>
     request<{ topology: NetworkTopologySnapshot }>('/api/network/topology'),
   getCloudInfo: () => request<{ info: CloudRuntimeInfo }>('/api/cloud/info'),
+  syncSupabase: (token: string) =>
+    request<{
+      configured: boolean;
+      endpoint: string;
+      syncedShipments: number;
+      syncedEvents: number;
+      syncedMessages: number;
+      syncedInventory: number;
+      syncedUsers: number;
+    }>('/api/cloud/supabase-sync', { method: 'POST', body: JSON.stringify({}) }, token),
   runAiAudit: (token: string) =>
     request<{ report: AiOperationsReport }>(
       '/api/ai/audit',

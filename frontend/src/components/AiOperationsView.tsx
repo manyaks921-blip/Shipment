@@ -18,7 +18,7 @@ import type {
   AiOperationsReport,
   BranchMessage,
   UserProfile,
-} from '../types/shipment';
+} from '../../../shared/types/shipment';
 
 interface AiOperationsViewProps {
   currentUser: UserProfile | null;

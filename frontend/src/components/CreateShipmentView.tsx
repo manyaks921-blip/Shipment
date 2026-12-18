@@ -8,7 +8,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { Branch, Shipment, TrackingEvent, UserProfile } from '../types/shipment';
+import type { Branch, Shipment, TrackingEvent, UserProfile } from '../../../shared/types/shipment';
 
 const PAPER_CATALOG = [
   'A4 75 GSM Copier Paper (White)',

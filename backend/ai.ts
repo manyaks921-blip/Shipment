@@ -3,7 +3,7 @@ import type {
   AiComposedManifest,
   AiMitigationPlan,
   AiOperationsReport,
-} from '../src/types/shipment.ts';
+} from '../shared/types/shipment.ts';
 import {
   computeAnalytics,
   getBranches,

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import { Lock, ShieldCheck, UserPlus, Zap } from 'lucide-react';
 import { api } from '../lib/api';
-import type { Branch, UserProfile, UserRole } from '../types/shipment';
+import type { Branch, UserProfile, UserRole } from '../../../shared/types/shipment';
 
 interface AuthViewProps {
   branches: Branch[];

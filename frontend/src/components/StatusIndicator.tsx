@@ -6,7 +6,7 @@ import {
   Truck,
   XCircle,
 } from 'lucide-react';
-import type { Shipment, ShipmentStatus } from '../types/shipment';
+import type { Shipment, ShipmentStatus } from '../../../shared/types/shipment';
 
 export function isOverdue(shipment: Shipment): boolean {
   if (shipment.status === 'Delivered' || shipment.status === 'Cancelled') {

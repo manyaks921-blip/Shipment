@@ -22,8 +22,14 @@ import type {
   NetworkTopologySnapshot,
   Shipment,
   UserProfile,
-} from '../types/shipment';
+} from '../../../shared/types/shipment';
 import { formatShortTimestamp, isOverdue } from './StatusIndicator';
+import { AnimatedSvgTruck } from './AnimatedSvgTruck';
+import {
+  getAuthoritativeProgress,
+  getShipmentMotionProfile,
+  sampleSvgSegment,
+} from '../lib/truckMotion';
 
 interface BranchCommsViewProps {
   branches: Branch[];
@@ -690,6 +696,42 @@ export function BranchCommsView({
                   </g>
                 );
               })}
+
+              {shipments
+                .filter(
+                  (s) => s.status !== 'Delivered' && s.status !== 'Cancelled',
+                )
+                .map((s) => {
+                  const fromNode = topology?.nodes.find(
+                    (n) => n.branchName === s.sender,
+                  );
+                  const toNode = topology?.nodes.find(
+                    (n) => n.branchName === s.receiver,
+                  );
+                  if (!fromNode || !toNode) return null;
+                  const delayed = s.status === 'Delayed' || isOverdue(s);
+                  const profile = getShipmentMotionProfile(s);
+                  const progress = getAuthoritativeProgress(s);
+                  const pos = sampleSvgSegment(
+                    { x: fromNode.x, y: fromNode.y },
+                    { x: toNode.x, y: toNode.y },
+                    progress,
+                    s.sender < s.receiver ? 0.05 : -0.05,
+                  );
+                  return (
+                    <AnimatedSvgTruck
+                      key={`mesh-truck-${s.shipmentId}`}
+                      x={pos.x}
+                      y={pos.y}
+                      angleDeg={pos.angleDeg}
+                      delayed={delayed}
+                      isMoving={profile.isMovingStatus}
+                      scale={0.58}
+                      tooltip={`${s.shipmentId}: ${s.sender} → ${s.receiver} (${Math.round(progress * 100)}%)`}
+                      onClick={() => onTrackShipment(s.shipmentId)}
+                    />
+                  );
+                })}
             </svg>
           </div>
 

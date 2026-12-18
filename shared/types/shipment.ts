@@ -42,6 +42,19 @@ export interface ProofOfDelivery {
   signedBy: string;
 }
 
+export interface ShipmentTelemetry {
+  lat: number;
+  lng: number;
+  progressPct: number;
+  speedKmh: number;
+  headingDeg: number;
+  locationName: string;
+  vehicleNumber: string;
+  driverName: string;
+  source: 'gps-device' | 'highway-checkpoint' | 'status-milestone' | 'corridor-schedule';
+  updatedAt: string;
+}
+
 export interface Shipment {
   shipmentId: string;
   sender: string;
@@ -56,6 +69,7 @@ export interface Shipment {
   notes?: string;
   updatedAt: string;
   proofOfDelivery?: ProofOfDelivery;
+  telemetry?: ShipmentTelemetry;
 }
 
 export interface BranchInventoryItem {
@@ -215,6 +229,12 @@ export interface CloudRuntimeInfo {
   services: {
     geminiConfigured: boolean;
     mapsKeyConfigured: boolean;
+    supabaseConfigured: boolean;
+    supabaseEndpoint: string;
+    supabaseTableReady?: boolean;
+    supabaseRowCount?: number;
+    supabaseStatusCode?: number;
+    supabaseState?: 'connected' | 'missing_tables' | 'auth_failed' | 'unconfigured' | 'unreachable';
     socketTransport: string;
   };
   snapshotTimestamp: string;

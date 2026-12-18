@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { findUserById, sanitizeUser } from './store.ts';
-import type { UserProfile } from '../src/types/shipment.ts';
+import type { UserProfile } from '../shared/types/shipment.ts';
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 

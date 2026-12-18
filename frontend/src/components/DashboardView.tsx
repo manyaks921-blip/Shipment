@@ -14,7 +14,7 @@ import type {
   Shipment,
   TrackingEvent,
   UserProfile,
-} from '../types/shipment';
+} from '../../../shared/types/shipment';
 import { BranchNetworkMap } from './BranchNetworkMap';
 import {
   formatShortTimestamp,
